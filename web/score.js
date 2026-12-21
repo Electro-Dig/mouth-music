@@ -99,7 +99,9 @@ function splitBeats(line, beats, cellsOf) {
   if (cells.length > beats * 4 && cells.length <= beats * 4 + 3) return splitBeats(cells.slice(0, beats * 4).join(" "), beats, cellsOf);
   return [Array.from({ length: beats }, (_, i) => cells.slice(Math.floor((i * cells.length) / beats), Math.floor(((i + 1) * cells.length) / beats)))];
 }
-const pitchCells = (s) => s.replace(/[[(]([^\])]*)[\])]/g, (_, x) => x.trim().split(/[\s,+/]+/).join("+")).split(/[\s,]+/).filter(Boolean);
+// 空拍、延长跟音名粘在一起（".A2"、"A2-"）也认，当成中间有空格
+const loosen = (s) => s.replace(/([.\-_=~])(?=[A-Ga-g#.\-_=~])/g, "$1 ").replace(/([\d!?])(?=[.\-_=~])/g, "$1 ");
+const pitchCells = (s) => loosen(s.replace(/[[(]([^\])]*)[\])]/g, (_, x) => x.trim().split(/[\s,+/]+/).join("+"))).split(/[\s,]+/).filter(Boolean);
 const drumCells = (s) => [...s.replace(/\s+/g, "")];
 
 // 有音高的声部 → [{ step, len, midi, vel }]（step、len 以十六分为 1）
