@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#120a20" />
+  <title>用嘴做歌</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/main.css" />
+  <script type="importmap">
+    { "imports": { "three": "/node_modules/three/build/three.module.js", "three/addons/": "/node_modules/three/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <div class="topleft">
+    <button type="button" class="logbtn dots" id="earBtn" title="还剩多少额度" aria-label="还剩多少额度" aria-expanded="false" aria-controls="earInfo"><svg viewBox="0 0 24 24"><circle cx="12" cy="6.5" r="2.4"/><circle cx="12" cy="17.5" r="2.4"/></svg></button>
+    <span class="earinfo hidden" id="earInfo"></span>
+    <button type="button" class="logbtn" id="libBtn" title="存过的歌：重新听、接着改、导出">歌库<b id="libCount"></b></button>
+    <a class="logbtn host" href="/log.html" target="mouth-log" title="每一句的录音、它听成了什么、改动前后的歌，都能回放">记录</a>
+  </div>
+
+  <!-- 右上：设置。课堂里的人没有这一块 -->
+  <div class="topright host" id="settings">
+    <button type="button" class="round gear" id="setBtn" title="设置" aria-label="设置" aria-expanded="false" aria-controls="setPanel"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.2h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.2 1.6 2 3.5 2.5-1c.5.4 1.1.8 1.7 1l.4 2.7h4l.4-2.7c.6-.2 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.4a3.4 3.4 0 1 1 0-6.8 3.4 3.4 0 0 1 0 6.8z" transform="translate(-1 0)"/></svg></button>
+    <div class="setpanel hidden" id="setPanel" role="dialog" aria-label="设置">
+      <div><b>走哪条路</b>
+        <div class="paths" id="ear" role="group" aria-label="走哪条路"></div>
+        <small id="earWhy"></small>
+      </div>
+      <div><b>推理强度 · 改歌</b>
+        <div class="ear" data-set="level" role="group" aria-label="改歌的推理强度"><button type="button" data-v="low">低</button><button type="button" data-v="medium">中</button><button type="button" data-v="high">高</button></div>
+      </div>
+      <div><b>推理强度 · 画面</b>
+        <div class="ear" data-set="paint" role="group" aria-label="画面的推理强度"><button type="button" data-v="low">低</button><button type="button" data-v="medium">中</button><button type="button" data-v="high">高</button></div>
+        <small>越高想得越细，等得越久，额度用得越多</small>
+      </div>
+      <div id="votesBox"><b>哼唱听几遍</b>
+        <div class="ear" data-set="votes" role="group" aria-label="哼唱听几遍"><button type="button" data-v="1">1 遍</button><button type="button" data-v="3">3 遍</button></div>
+        <small>3 遍更准，1 遍省额度</small>
+      </div>
+      <div class="room"><b>课堂 · 同一个 WiFi 一起玩</b>
+        <button type="button" class="act" id="roomBtn" aria-pressed="false">打开</button>
+        <div class="hidden" id="roomBox">
+          <button type="button" class="qr" id="roomQr" title="放大给大家扫" aria-label="放大二维码"></button>
+          <div id="roomUrl"></div>
+          <label>每人每小时 <input id="roomEach" type="number" min="1" max="500" /> 次</label>
+          <label>一共 <input id="roomTotal" type="number" min="1" max="5000" /> 次</label>
+          <small id="roomInfo"></small>
+        </div>
+        <small id="roomWhy"></small>
+      </div>
+    </div>
+  </div>
+  <button type="button" class="bigqr hidden" id="bigQr" title="点一下关上" aria-label="关上二维码"></button>
+
+  <!-- 左：现在这首歌 -->
+  <section class="song" aria-label="现在这首歌">
+    <div class="chord" id="chord"></div>
+    <div class="sub"><b id="title"></b><span id="bpm"></span><span id="key"></span><span id="pos"></span></div>
+    <button type="button" id="again" class="act hidden"></button>
+    <div class="tracks" id="tracks"></div>
+  </section>
+
+  <section id="notecard" class="notecard hidden">
+    <span id="ncNote"></span><span id="ncHz"></span>
+    <div id="ncRow"></div>
+  </section>
+
+  <!-- 右：每说一句，改了什么 -->
+  <section class="feed" id="feed" aria-live="polite" aria-label="改了什么"></section>
+
+  <div id="status" class="status"></div>
+
+  <nav class="dock">
+    <button type="button" id="playBtn" class="round" title="播放 / 停止" aria-label="播放 / 停止">
+      <svg viewBox="0 0 24 24" class="i-play"><path d="M7 4.5v15l13-7.5z"/></svg>
+      <svg viewBox="0 0 24 24" class="i-stop"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+    </button>
+    <button type="button" id="undoBtn" class="round" title="撤销上一次" aria-label="撤销上一次">
+      <svg viewBox="0 0 24 24"><path d="M9 7H4V2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.6 6.9A8.5 8.5 0 1 1 3.5 13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
+    <button type="button" id="saveBtn" class="round" title="把现在这一版存进歌库（Ctrl+S）" aria-label="存下来">
+      <svg viewBox="0 0 24 24"><path d="M6.5 3.5h11a1 1 0 0 1 1 1V21l-6.5-4.6L5.5 21V4.5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+    </button>
+    <button type="button" id="mic" class="mic" title="按住说话、哼唱、嘴打节奏（空格）">
+      <svg viewBox="0 0 24 24" class="i-mic"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <canvas id="wave" width="120" height="28"></canvas>
+      <span class="label" id="micLabel">按住说话</span>
+      <kbd>空格</kbd>
+    </button>
+    <button type="button" id="imgBtn" class="round" title="放一张参考图（截图后直接 Ctrl+V，或者把图拖进来也行；声音文件也收）" aria-label="放一张参考图">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 17l5-5.5 3.6 3.8 2.6-2.6L20.5 17.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="15.6" cy="9" r="1.7"/></svg>
+    </button>
+    <button type="button" id="typeBtn" class="round" title="打字代替说话" aria-label="打字代替说话">
+      <svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M7 14h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <button type="button" id="vjBtn" class="round" title="让画面长出新东西（模型现写一层）" aria-label="让画面长出新东西">
+      <svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z"/></svg>
+    </button>
+  </nav>
+
+  <aside id="lib" class="lib hidden" aria-label="歌库"></aside>
+
+  <!-- 参考图：先停在这儿，跟下一句话一起发出去 -->
+  <div id="refs" class="refs hidden" aria-label="参考图"></div>
+  <input id="imgFile" type="file" accept="image/*,audio/*" multiple hidden />
+  <div id="drop" class="drop hidden">松开就放进来：图片当参考，声音当采样</div>
+
+  <form id="typeForm" class="typeform hidden" autocomplete="off">
+    <input id="typeInput" placeholder="打字代替说话" aria-label="打字代替说话" />
+  </form>
+
+  <script type="module" src="/main.js"></script>
+</body>
+</html>

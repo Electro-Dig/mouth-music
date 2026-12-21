@@ -1,0 +1,23 @@
+{
+  "name": "mouth-music",
+  "version": "0.1.0",
+  "description": "用嘴做歌：说话、哼唱、嘴打节奏，一层一层做出一首歌，画面跟着变",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "scripts": {
+    "start": "node server/start.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "qrcode-generator": "^1.4.4",
+    "three": "^0.181.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Electro-Dig/mouth-music.git"
+  }
+}

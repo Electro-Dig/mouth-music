@@ -1,0 +1,14 @@
+node_modules
+.env
+.env.*
+!.env.example
+proxy.env
+data/
+logs/
+songs/
+cert/
+cabinet.json
+*.sessions.txt
+*.log
+.DS_Store
+Thumbs.db
