@@ -33,7 +33,7 @@ async function serve(req, res) {
   // ---------- 课堂 ----------
   if (url === "/api/room") { if (post) { const b = await body(req); if (b.on === false) room.close(); else if (b.on) await room.open(b); else room.set(b); } return json(res, 200, room.info()); }
   // ---------- 我的 AI Agent 来取活、交活（agent.mjs） ----------
-  if (get && url === "/api/agent/next") { const j = await brains.get("agent").next(Math.min(300000, +q.get("wait") || 60000)); return json(res, 200, j || {}); }
+  if (get && url === "/api/agent/next") { const j = await brains.get("agent").next(Math.min(300000, +q.get("wait") || 60000), { again: q.get("again") === "1", gone: (f) => res.on("close", () => { if (!res.writableFinished) f(); }) }); return json(res, 200, j || {}); }
   if (post && url === "/api/agent/answer") { const b = await body(req); return json(res, 200, { ok: brains.get("agent").answer(b.id, b.text) }); }
   // ---------- 歌库 ----------
   if (url === "/api/songs") { if (get) return json(res, 200, { songs: songs.list() }); if (post) return json(res, 200, songs.save(await body(req))); }

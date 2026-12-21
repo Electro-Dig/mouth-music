@@ -18,9 +18,18 @@ export class AgentBrain {
       this.jobs.push(job); this._give();
     });
   }
-  // Agent 这边：取下一件活（没有就等），交答案
-  next(ms) { this.seen = Date.now(); return new Promise((ok) => { const w = { ok }; w.timer = setTimeout(() => { this.waiting = this.waiting.filter((x) => x !== w); this.seen = Date.now(); ok(null); }, ms); w.end = () => { clearTimeout(w.timer); this.waiting = this.waiting.filter((x) => x !== w); }; this.waiting.push(w); this._give(); }); }
-  _give() { while (this.waiting.length) { const job = this.jobs.find((j) => !j.taken || Date.now() - j.taken > 240000); if (!job) return; const w = this.waiting[0]; w.end(); job.taken = Date.now(); this.seen = Date.now(); w.ok({ id: job.id, kind: job.kind, full: job.full, brief: job.brief }); } }
+  // Agent 这边：取下一件活（没有就等），交答案。
+  // Agent 的命令常常被打断、超时。again：重新接上的，把没交的那件再给一次。gone：那头断了就不再等它，递出去没送到的收回来
+  next(ms, { again = false, gone = null } = {}) {
+    this.seen = Date.now(); if (again) for (const j of this.jobs) j.taken = 0;
+    return new Promise((ok) => {
+      const w = { ok, end: () => { clearTimeout(w.timer); this.waiting = this.waiting.filter((x) => x !== w); } };
+      w.timer = setTimeout(() => { w.end(); this.seen = Date.now(); ok(null); }, ms);
+      gone?.(() => { w.end(); if (this.jobs.includes(w.job)) { w.job.taken = 0; this._give(); } });
+      this.waiting.push(w); this._give();
+    });
+  }
+  _give() { while (this.waiting.length) { const job = this.jobs.find((j) => !j.taken || Date.now() - j.taken > (j.kind === "picture" ? 240000 : 90000)); if (!job) return; const w = this.waiting[0]; w.end(); w.job = job; job.taken = Date.now(); this.seen = Date.now(); w.ok({ id: job.id, kind: job.kind, full: job.full, brief: job.brief }); } }
   answer(id, text) { this.seen = Date.now(); const j = this.jobs.find((x) => x.id === id); if (!j) return false; j.done(String(text)); return true; }
   stop() { for (const w of [...this.waiting]) { w.end(); w.ok(null); } }
 }

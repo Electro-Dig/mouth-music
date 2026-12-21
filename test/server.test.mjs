@@ -64,6 +64,14 @@ test("我的 AI Agent：取活、交活", async () => {
   const got = home("/api/agent/next?wait=5000"), mine = home("/api/take", take({ ear: "agent" })), job = (await got).json; assert.ok(job.id && job.full.includes("What to return") && job.brief.length < job.full.length / 3);
   await home("/api/agent/answer", { method: "POST", body: { id: job.id, text: '{"heard":[],"reply":"好","play":"keep"}' } }); assert.ok((await mine).lines.at(-1).done);
 });
+test("我的 AI Agent：命令被打断，那句话不会丢", async () => {
+  // 正等着活的那头断了：下一句不能交给它
+  await new Promise((ok) => { const q = http.request({ host: "127.0.0.1", port: PORT, path: "/api/agent/next?wait=5000", headers: { Host: `localhost:${PORT}` }, agent: false }); q.on("error", ok); q.end(); setTimeout(() => q.destroy(new Error("断了")), 150); }); await new Promise((ok) => setTimeout(ok, 100));
+  const mine = home("/api/take", take({ ear: "agent", text: "别丢了我" })), first = (await home("/api/agent/next?wait=3000")).json; assert.ok(first.id && first.full.includes("别丢了我"));
+  // 拿到了却没看见（比如输出丢了）：接着等不会重复给，重新 start 才再给一次
+  assert.deepEqual((await home("/api/agent/next?wait=200")).json, {}); const again = (await home("/api/agent/next?wait=3000&again=1")).json; assert.equal(again.id, first.id);
+  await home("/api/agent/answer", { method: "POST", body: { id: first.id, text: '{"heard":[],"reply":"好","play":"keep"}' } }); assert.ok((await mine).lines.at(-1).done);
+});
 test("agent.mjs：接上、写坏了不交、交上去", async () => {
   const cli = (...a) => new Promise((ok) => { const p = spawn(process.execPath, ["agent.mjs", ...a], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), MOUTH_MUSIC_DATA: dir } }); let t = ""; p.stdout.on("data", (d) => (t += d)); p.stderr.on("data", (d) => (t += d)); p.on("exit", (code) => ok({ code, t })); }), f = path.join(dir, "answer.txt");
   const first = cli("start", "--wait", "9"), mine = home("/api/take", take({ ear: "agent", text: "慢一点" })), got = await first; assert.equal(got.code, 0); assert.ok(got.t.includes("慢一点") && got.t.includes("What to return")); const id = got.t.match(/answer ([0-9a-f]{6}) /)[1];
