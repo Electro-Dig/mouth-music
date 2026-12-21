@@ -13,6 +13,8 @@
 </head>
 <body>
   <canvas id="stage"></canvas>
+  <!-- 显卡断了、开不起来才出现。stage.js 会自己重接 -->
+  <div id="noview" class="noview hidden" role="status">画面现在开不起来，正在重试<br>说话、放歌都照常<small>过两分钟还是这样，就把浏览器全部关掉再打开</small></div>
 
   <div class="topleft">
     <button type="button" class="logbtn dots" id="earBtn" title="还剩多少额度" aria-label="还剩多少额度" aria-expanded="false" aria-controls="earInfo"><svg viewBox="0 0 24 24"><circle cx="12" cy="6.5" r="2.4"/><circle cx="12" cy="17.5" r="2.4"/></svg></button>
@@ -112,6 +114,10 @@
     <input id="typeInput" placeholder="打字代替说话" aria-label="打字代替说话" />
   </form>
 
+  <script>
+    // 页面的程序要是没跑起来，得说一声，不能只剩一排按不动的按钮
+    addEventListener("error", (e) => { if (window.__studio) return; const n = document.getElementById("noview"); n.textContent = `页面没打开好，刷新一下再试（${e.message || `没取到 ${e.target?.src || e.target?.href || "一个文件"}`}）`; n.classList.remove("hidden"); }, true);
+  </script>
   <script type="module" src="/main.js"></script>
 </body>
 </html>

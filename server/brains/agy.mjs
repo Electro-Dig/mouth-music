@@ -43,7 +43,7 @@ export class AgyBrain {
     this.seq = 0;
     this.waiting = new Map();
     this.turns = new Map();
-    this.usageCache = null;
+    this.usageCache = this.asking = null;
     this.trash = new Set();
     this.list = list; // 这里建过、还没删干净的会话。一个服务一份，别放进那个空文件夹
     this.sweepTimer = null;
@@ -214,24 +214,24 @@ export class AgyBrain {
     }
   }
 
-  // 剩余额度（agy usage 是查账，不调模型），缓存 60 秒
+  // 剩余额度（agy usage 是查账，不调模型），一分钟最多查一次；同时来问的等同一次
   usage() {
-    if (this.usageCache && Date.now() - this.usageCache.at < 60000) return Promise.resolve(this.usageCache.data);
-    return new Promise((resolve) => {
+    if (Date.now() - (this.usageCache?.at || 0) < 60000) return Promise.resolve();
+    return (this.asking ||= new Promise((resolve) => {
       execFile(EXE, ["usage"], { env: childEnv(), timeout: 20000, windowsHide: true, cwd: this.cwd }, (e, out) => {
         const pct = (re) => { const m = String(out || "").match(re); return m ? +m[1] : null; };
-        const data = e && !out ? { error: explain(e.message) } : { weekly: pct(/Gemini Models\s+Weekly Limit Remaining\s+(\d+)%/i), fiveHour: pct(/Gemini Models\s+Five Hour Limit Remaining\s+(\d+)%/i) };
-        if (!data.error) this.usageCache = { at: Date.now(), data };
-        resolve(data);
+        if (out) this.usageCache = { at: Date.now(), data: { weekly: pct(/Gemini Models\s+Weekly Limit Remaining\s+(\d+)%/i), fiveHour: pct(/Gemini Models\s+Five Hour Limit Remaining\s+(\d+)%/i) } };
+        this.asking = null; resolve();
       });
-    });
+    }));
   }
 
   async status({ warm = false } = {}) {
     if (!AgyBrain.available()) return { ok: false, error: "这台电脑上没找到 Antigravity 的命令行 agy" };
     if (warm) { try { await this.ensure(); } catch { return { ok: false, error: this.error }; } }
     else if (!this.proc) return { ok: !this.error, error: this.error }; // 没在用，就只看装没装
-    const q = await this.usage(); return { ok: !this.error, error: this.error || q.error || "", model: "Gemini Helium", fiveHour: q.fiveHour ?? null, weekly: q.weekly ?? null };
+    const asked = this.usage(); if (warm) await Promise.race([asked, new Promise((r) => setTimeout(r, 6000).unref())]); // 查账有时要十来秒：没点名要它就不等，先回上次的数
+    const q = this.usageCache?.data || {}; return { ok: !this.error, error: this.error, model: "Gemini Helium", fiveHour: q.fiveHour ?? null, weekly: q.weekly ?? null };
   }
 
   stop() {

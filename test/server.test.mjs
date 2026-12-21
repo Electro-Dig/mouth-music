@@ -78,5 +78,9 @@ test("agent.mjs：接上、写坏了不交、交上去", async () => {
   fs.writeFileSync(f, '{"reply": "坏的", '); const bad = await cli("answer", id, f, "--wait", "1"); assert.equal(bad.code, 1); assert.match(bad.t, /没交上去/);
   fs.writeFileSync(f, '{"heard":[],"reply":"慢下来了","play":"keep","song":{"bpm":80}}'); const good = await cli("answer", id, f, "--wait", "1"); assert.equal(good.code, 0); assert.match(good.t, /交上了/); assert.ok((await mine).lines.at(-1).done); assert.match((await cli("answer", id, f, "--wait", "1")).t, /过期/);
 });
+test("额度查不出来也不让人等：先回上次的数", async () => {
+  const { CodexBrain } = await import("../server/brains/codex.mjs"), b = new CodexBrain({ cwd: dir }); Object.assign(b, { proc: {}, booting: Promise.resolve(), found: { v: "x" }, models: [{ model: "m", displayName: "M" }], quota: { primary: { usedPercent: 30 } }, _call: () => new Promise(() => {}) });
+  const t = Date.now(), r = await b.status(); assert.ok(Date.now() - t < 300); assert.equal(r.fiveHour, 70); assert.equal(r.ok, true);
+});
 test("start.cmd 只有英文字符：中文 Windows 会把别的读乱，双击就起不来", () => assert.ok(!/[^\x00-\x7f]/.test(fs.readFileSync(path.join(ROOT, "start.cmd"), "utf8"))));
 test("从头到尾，key 没有出现过一次", () => { for (const t of seen) assert.ok(!t.includes(KEY)); const all = fs.readdirSync(dir, { recursive: true }).filter((f) => !f.endsWith(".env") && fs.statSync(path.join(dir, f)).isFile()); for (const f of all) assert.ok(!fs.readFileSync(path.join(dir, f), "utf8").includes(KEY), f); });

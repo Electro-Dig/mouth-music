@@ -57,10 +57,10 @@ async function serve(req, res) {
   throw none("没有这个地址");
 }
 
-const server = http.createServer((req, res) => {
+const answer = (req, res) => {
   if (outsider(req)) return json(res, 403, { error: "只能从这台电脑上的页面用" });
   serve(req, res).catch((e) => { if (res.headersSent) return res.destroy(); json(res, e.status || 500, { error: String(e.message || e) }); });
-});
+}, server = http.createServer(answer);
 let closing = false;
 function shut() { if (closing) return; closing = true; room.close(); brains.stop(); Promise.race([brains.get("agy").sweep(), new Promise((r) => setTimeout(r, 3000))]).finally(() => process.exit(0)); }
 for (const s of ["SIGINT", "SIGTERM", "SIGBREAK", "SIGHUP"]) process.on(s, shut);
@@ -68,4 +68,7 @@ process.on("exit", () => brains.stop());
 
 const open = process.argv.includes("--open") && (() => { const u = `http://localhost:${PORT}/`, [c, a] = process.platform === "win32" ? ["cmd", ["/c", "start", "", u]] : [process.platform === "darwin" ? "open" : "xdg-open", [u]]; spawn(c, a, { stdio: "ignore", detached: true, windowsHide: true }).on("error", () => {}).unref(); });
 server.on("error", (e) => { if (e.code === "EADDRINUSE") { console.log(`端口 ${PORT} 上已经有一个在跑了：http://localhost:${PORT}/`); if (open) open(); setTimeout(() => process.exit(0), 300); } else throw e; });
-server.listen(PORT, "127.0.0.1", () => { console.log(`用嘴做歌：http://localhost:${PORT}/\n关掉这个窗口就停。`); if (open) open(); brains.get("chatgpt").find().catch(() => {}); }); // 先把 Codex 在哪找好，页面一打开就能列出几条路
+server.listen(PORT, "127.0.0.1", () => {
+  http.createServer(answer).on("error", () => {}).listen(PORT, "::1"); // 浏览器连 localhost 先试 ::1，不通才换 127.0.0.1，每次白等四分之一秒。没开 IPv6 的电脑就算了
+  console.log(`用嘴做歌：http://localhost:${PORT}/\n关掉这个窗口就停。`); if (open) open(); brains.get("chatgpt").find().catch(() => {}); // 先把 Codex 在哪找好，页面一打开就能列出几条路
+});

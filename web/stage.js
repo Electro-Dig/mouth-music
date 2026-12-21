@@ -95,14 +95,15 @@ const SEATS = { bars: [36, 150, 205, 335], ribbon: [90, 60, 120, 200], beads: [1
 const TUBES = 3;
 const R0 = { bars: 2.55, ribbon: 2.95, beads: 2.4, petals: 2.5, coins: 2.9, shards: 2.5 }; // 每种样子离轴心多远（中间那个音）
 
+// 显卡现在给不给画：拿一块小画布试一下，试完马上还回去
+const drawable = () => { try { const gl = document.createElement("canvas").getContext("webgl2"); gl?.getExtension("WEBGL_lose_context")?.loseContext(); return !!gl; } catch { return false; } };
+
+// 分两半：场景一直都在；真正画出来的那一半（renderer、composer）要靠显卡。合盖睡一觉、插拔投影、别的网页把显卡弄崩，后一半都会断，
+// 断了只是没有画面，歌照样放，隔几秒自己接一次。onView(false / true) = 断了 / 又接上了
 export class Stage {
-  constructor(canvas, { onLayerError } = {}) {
-    this.canvas = canvas;
-    this.onLayerError = onLayerError || (() => {});
-    const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" }));
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
-    renderer.localClippingEnabled = true;
+  constructor(canvas, { onLayerError, onView } = {}) {
+    this.canvas = canvas; this.renderer = this.composer = this.bloom = null; this.tries = 0; this.openAt = 0;
+    this.onLayerError = onLayerError || (() => {}); this.onView = onView || (() => {});
     // 加上去的层飞到镜头跟前就裁掉，不许糊住镜头
     this.layerClip = new THREE.Plane(new THREE.Vector3(0, 0, -1), -2.5);
 
@@ -129,28 +130,47 @@ export class Stage {
     this.layerRoot = new THREE.Group(); scene.add(this.layerRoot);
     this.layers = []; this.world = null; this.sky = null; this.showNotes = true;
 
-    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: renderer.capabilities.isWebGL2 ? 4 : 0 });
-    this.composer = new EffectComposer(renderer, rt);
-    this.composer.addPass(new RenderPass(scene, camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.55, 0.78);
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
     this.pulse = 0;
     this.res = 1; this.pace = []; this.easy = 0; this.slow = false; // 分辨率倍数：画不动就降，保流畅
-    this.resize();
+    this._open();
     this._onResize = () => this.resize();
     window.addEventListener("resize", this._onResize);
   }
 
+  get live() { return !!this.renderer; }
+  _open() {
+    clearTimeout(this.timer); let renderer = null; const canvas = drawable() && this.canvas.cloneNode(); // 断过的画布接不回来，每次换一块新的
+    if (canvas) try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" }); } catch { /* 还不行，过会儿再试 */ }
+    if (!renderer) { if (!this.tries++) this.onView(false); this.timer = setTimeout(() => this._open(), Math.min(5000, 1000 * this.tries)); this.timer.unref?.(); return; }
+    renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
+    renderer.localClippingEnabled = true;
+    canvas.addEventListener("webglcontextlost", () => { if (this.renderer === renderer) this._lost(); });
+    this.canvas.replaceWith(canvas); this.canvas = canvas; this.renderer = renderer;
+    this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.55, 0.78);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.pace = []; this.resize(); this.openAt = performance.now(); if (this.tries) this.onView(true); this.tries = 0;
+  }
+  _lost() {
+    const { renderer, composer, bloom } = this, now = performance.now(); this.renderer = this.composer = this.bloom = null;
+    for (const x of [bloom, composer, renderer]) try { x.dispose(); } catch { /* 已经断了 */ }
+    // 刚放上去（或者刚接回来）20 秒里就断，记一次；同一张画面记到两次，多半是它弄的：撤下来，不然接回来又断
+    for (const e of [...this.layers, this.world]) if (e && now - Math.max(e.born, this.openAt) < 20000) { e.hurt = (e.hurt || 0) + 1; if (e.hurt > 1) { this.removeLayer(e); this.onLayerError(e.name, "gpu", e); } }
+    this._open();
+  }
+
   resize() {
     const w = this.canvas.clientWidth || window.innerWidth, h = this.canvas.clientHeight || window.innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.bgMat.uniforms.uAspect.value = w / h;
+    if (!this.live) return;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5) * this.res);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(w, h);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-    this.bgMat.uniforms.uAspect.value = w / h;
   }
 
   // 谱换了：给每一轨安排座位、颜色、音高缩放。老的声部座位不动
@@ -294,6 +314,7 @@ export class Stage {
 
   // ---------- 每一帧 ----------
   frame(f) {
+    if (!this.live) return;
     this._adapt(f.dt);
     const t = f.time, dt = Math.min(0.05, f.dt || 0.016);
     const tgt = this.sky || tint(this.base, f.chord, this.key), k = 1 - Math.exp(-dt * 2.2);
@@ -526,7 +547,7 @@ export class Stage {
     const group = new THREE.Group(), sky = this.sky, dens = this.scene.fog.density;
     this.layerRoot.add(group);
     let layer = null;
-    const errors = [], onError = this.renderer.debug.onShaderError;
+    const errors = [], { renderer } = this, onError = renderer?.debug.onShaderError;
     try {
       // 不是真沙箱（同一个页面里跑），只是把最容易误用的全局变量遮住
       const fn = new Function("api", "window", "document", "fetch", "XMLHttpRequest", "WebSocket", "localStorage", "globalThis", "self", '"use strict";\n' + code);
@@ -538,24 +559,26 @@ export class Stage {
       group.traverse((o) => { count++; if (![o.position.x, o.position.y, o.position.z, o.scale.x].every(Number.isFinite)) bad = true; if (o.isInstancedMesh && !Number.isFinite(o.instanceMatrix.array[0])) bad = true; });
       if (bad) throw new Error("NaN in transforms after dry run");
       if (count > 400) throw new Error(`too many objects (${count}); use InstancedMesh`);
+      if (!renderer) return { ok: true, layer, group }; // 画面断着：存过的画面先放好，接上了就能看见
       // 着色器写错只会在真画的时候报：先画一帧看看
-      this.renderer.debug.onShaderError = (gl, program, vs, fs) => { errors.push((gl.getShaderInfoLog(vs) || "") + (gl.getShaderInfoLog(fs) || "")); };
+      renderer.debug.onShaderError = (gl, program, vs, fs) => { errors.push((gl.getShaderInfoLog(vs) || "") + (gl.getShaderInfoLog(fs) || "")); };
       const W = 128, H = 72, rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType }), px = new Float32Array(W * H * 4);
-      this.renderer.setRenderTarget(rt); this.renderer.render(this.scene, this.camera); this.renderer.readRenderTargetPixels(rt, 0, 0, W, H, px); this.renderer.setRenderTarget(null); rt.dispose();
+      renderer.setRenderTarget(rt); renderer.render(this.scene, this.camera); renderer.readRenderTargetPixels(rt, 0, 0, W, H, px); renderer.setRenderTarget(null); rt.dispose();
+      if (renderer.getContext().isContextLost()) return { ok: true, layer, group }; // 显卡正好这时候断：量不出什么，交给 _lost 处理
       if (errors.length) throw new Error(`shader does not compile: ${errors[0].replace(/\0/g, "").trim().slice(0, 400)}`);
       let sum = 0, nan = 0; for (let i = 0; i < px.length; i += 4) { const v = px[i] + px[i + 1] + px[i + 2]; if (Number.isFinite(v)) sum += Math.min(3, Math.max(0, v)); else nan++; }
       if (nan) throw new Error("the picture contains NaN or infinite colours (pow of a negative number, division by zero or normalize of a zero vector in a shader); this turns the whole screen black");
       if (sum / (W * H) < 0.012) throw new Error("the picture is completely black: something dark and opaque covers the camera, or nothing is lit");
     } catch (e) {
       try { layer?.dispose?.(); } catch { /* ignore */ }
-      this._disposeGroup(group); this.sky = sky; this.scene.fog.density = dens; this.renderer.setRenderTarget(null);
+      this._disposeGroup(group); this.sky = sky; this.scene.fog.density = dens; renderer?.setRenderTarget(null);
       return { ok: false, error: String(e?.message || e) };
-    } finally { this.renderer.debug.onShaderError = onError; }
+    } finally { if (renderer) renderer.debug.onShaderError = onError; }
     return { ok: true, layer, group };
   }
   addLayer(code, { name = "", concept = "", keep = null } = {}) {
     const b = this._build(code); if (!b.ok) return b;
-    const entry = { name, concept, code, keep, layer: b.layer, group: b.group, frames: 0 };
+    const entry = { name, concept, code, keep, layer: b.layer, group: b.group, frames: 0, born: performance.now() };
     this._clipLayer(entry); this.layers.push(entry);
     while (this.layers.length > 3) this.removeLayer(this.layers[0]);
     this._keep();
@@ -563,14 +586,15 @@ export class Stage {
   }
   setWorld(code, { name = "", concept = "", keep = {} } = {}) {
     const old = this.world, b = this._build(code); if (!b.ok) return b;
-    this.world = { name, concept, code, keep, layer: b.layer, group: b.group, frames: 0, world: true };
+    this.world = { name, concept, code, keep, layer: b.layer, group: b.group, frames: 0, born: performance.now(), world: true };
     if (old) { try { old.layer.dispose?.(); } catch { /* ignore */ } this._disposeGroup(old.group); }
     this._keep();
     return { ok: true, name, entry: this.world };
   }
-  // 抓一张现在的画面（给模型看自己画成什么样）。页面在后台时抓不到，返回 null
+  // 抓一张现在的画面（给模型看自己画成什么样）。页面在后台、画面断着时抓不到，返回 null
   snapshot(width = 960) {
     return new Promise((ok) => {
+      if (!this.live) return ok(null);
       const list = (this._snaps ||= []), timer = setTimeout(() => { const i = list.indexOf(shoot); if (i >= 0) list.splice(i, 1); ok(null); }, 3000), shoot = () => {
         clearTimeout(timer);
         const src = this.renderer.domElement, c = document.createElement("canvas"); c.width = width; c.height = Math.round((width * src.height) / src.width);

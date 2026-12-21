@@ -11,6 +11,7 @@ import path from "node:path";
 
 const LEVELS = ["low", "medium", "high", "xhigh"], home = os.homedir(), CLOSED = ["shell_tool", "apps", "plugins", "multi_agent", "memories", "shell_snapshot"];
 const run = (exe, args, timeout = 8000) => new Promise((r) => execFile(exe, args, { timeout, windowsHide: true }, (e, out) => r(e ? "" : String(out).trim())));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms).unref());
 const num = (v) => { const m = String(v).match(/(\d+)\.(\d+)\.(\d+)/); return m ? +m[1] * 1e6 + +m[2] * 1e3 + +m[3] : 0; };
 
 // 这台电脑上哪些地方可能有 codex：自己指定的、命令行装的、桌面版自带的。挑版本最新的那个
@@ -111,7 +112,8 @@ export class CodexBrain {
   async status({ warm = false } = {}) {
     if (!warm && !this.proc) return (await this.find()) ? { ok: !this.error, error: this.error, version: this.found.v } : { ok: false, error: "这台电脑上没找到 Codex" };
     try { await this.ensure(); } catch (e) { return { ok: false, error: e.message }; }
-    try { const r = await this._call("account/rateLimits/read"); this.quota = r.rateLimits || this.quota; } catch { /* 查不到就不写 */ }
+    this.asking ||= Promise.race([this._call("account/rateLimits/read").then((r) => { this.quota = r.rateLimits || this.quota; }), wait(20000)]).catch(() => {}).finally(() => { this.asking = null; }); // 查不到就不写
+    if (warm) await Promise.race([this.asking, wait(6000)]); // 没点名要它就不等：先回上次的数
     const left = (w) => (w?.usedPercent == null ? null : Math.max(0, Math.round(100 - w.usedPercent)));
     return { ok: !!this.model, error: this.model ? "" : "这个账号没有能用的模型", model: this.model?.displayName || this.model?.model, version: this.found?.v, fiveHour: left(this.quota?.primary), weekly: left(this.quota?.secondary) };
   }

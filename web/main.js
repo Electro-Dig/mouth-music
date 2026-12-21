@@ -20,7 +20,15 @@ const store = {
 };
 
 const engine = new SongEngine({ muted: MUTED });
-const stage = new Stage($("stage"), { onLayerError: (name, e) => { feed.begin({ icon: "wall", label: "画面" }).fail(e === "slow" ? `「${name}」太吃显卡，撤下来了。可以说「画面简单一点」再试` : `「${name}」画到一半出错，已经撤下：${e}`); saveWall(); } });
+let viewNote = 0; // 画面断了要不要说一声：一秒多就接回来的不说
+const stage = new Stage($("stage"), {
+  onView: (on) => { clearTimeout(viewNote); if (on) { $("noview").classList.add("hidden"); lookBright(); } else viewNote = setTimeout(() => $("noview").classList.remove("hidden"), 1300); },
+  onLayerError: (name, e, was) => {
+    const card = feed.begin({ icon: "wall", label: "画面" }); saveWall();
+    card.fail(e === "slow" ? `「${name}」太吃显卡，撤下来了。可以说「画面简单一点」再试` : e === "gpu" ? `放着「${name}」，显卡连着断了两次，先撤下来了` : `「${name}」画到一半出错，已经撤下：${e}`);
+    if (e === "gpu") card.button("再放回来", () => { stage[was.world ? "setWorld" : "addLayer"](was.code, was); saveWall(); });
+  },
+});
 const colors = {}; // 声部 id -> 墙上用的颜色，信息流和左侧列表跟着用
 const feed = new Feed($("feed"), {
   colorOf: (id, c) => colors[id] || c || "#fff",
@@ -363,6 +371,7 @@ async function paint({ mode, want, surprise = false, images, was = null, id = nu
   const shot0 = stage.snapshot(640).catch(() => null), logged = async (x, wait = 2400) => { await sleep(wait); const a = await shot0, b = await stage.snapshot(640).catch(() => null); note(id, { wall: { op: mode, name: x.name, concept: x.concept, want, code: x.code }, shots: { before: a?.base64, after: b?.base64 } }); };
   const before = wallNow(), target = mode === "change" ? stage.world || stage.layers[stage.layers.length - 1] : null;
   if (mode === "remove") { setWall(null); state.undo.push({ wall: before, score: was, card }); card.picture({ op: "remove", name: before.world?.name || before.layers.map((l) => l.name).join("、") || "画面", concept: "换回原来的隧道", onOff: () => setWall(before) }); logged({ name: "原来的隧道" }); return 0; }
+  if (!stage.live) throw new Error("画面现在开不起来，这张先不画。等它接上了再说一次");
   if (mode === "change" && !target) mode = "add";
   // 这次给了图就照这次的；没给、是在原来那张上改，就把当初照着画的那张再给它看一眼
   const sees = brainOf(ear).sees, refs = !sees ? null : images?.length ? images : mode === "change" && target?.refs ? target.refs : null;
