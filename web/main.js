@@ -55,7 +55,7 @@ $("earBtn").onclick = () => { const shut = $("earInfo").classList.toggle("hidden
 const PAID = ["api", "other"], tokens = (n) => (n >= 1e4 ? `${(n / 1e4).toFixed(1)} 万` : String(n));
 function paintEar() {
   const b = state.ears && brainOf(state.ear), info = $("earInfo"), bad = !!b && b.ok === false;
-  info.textContent = !b ? "正在接通…" : GUEST ? `这一小时还能用 ${state.left} 次` : bad ? `接不上：${b.error || "原因不明"}` : PAID.includes(b.id) ? (state.cost ? `这次打开花了 $${state.cost.toFixed(3)}` : `这次打开用了 ${tokens(state.tokens)} token`) : b.fiveHour != null ? `5 小时额度剩 ${b.fiveHour}%${b.weekly != null ? ` · 本周剩 ${b.weekly}%` : ""}` : b.label;
+  info.textContent = !b ? "正在接通…" : GUEST ? `这一小时还能用 ${state.left} 次` : bad ? `接不上：${b.error || "原因不明"}` : PAID.includes(b.id) ? (state.cost ? `这次打开花了 $${state.cost.toFixed(3)}` : `这次打开用了 ${tokens(state.tokens)} token`) : b.fiveHour != null ? `5 小时额度剩 ${b.fiveHour}%${b.weekly != null ? ` · 本周剩 ${b.weekly}%` : ""}` : asking ? "正在查额度…" : b.label;
   info.classList.toggle("bad", bad); $("earBtn").classList.toggle("bad", bad); if (GUEST || !state.ears) return;
   // 设置里的列表：每条路一行，右边写它能不能直接听。两种 API 都没填，就只留一行「API」
   const box = $("ear"), list = state.ears.filter((x) => !PAID.includes(x.id) || x.set); if (!list.some((x) => PAID.includes(x.id))) list.splice(list.length - 1, 0, { ...brainOf("api"), label: "API" });
@@ -63,9 +63,11 @@ function paintEar() {
   for (const x of list) { const row = el("button", x.id === state.ear ? "on" : ""); row.type = "button"; row.dataset.ear = x.id; row.setAttribute("aria-pressed", x.id === state.ear); row.append(el("span", "", x.label), el("i", "", x.ok === false ? (x.id === "agent" ? "没接上" : x.set ? "用不了" : "没填 key") : x.id === "agent" ? "接上了" : x.hears === null ? "还没接通" : x.hears ? "直接听" : "听不见，靠转文字")); row.onclick = () => useEar(x.id); box.append(row); }
   $("earWhy").textContent = bad ? b.error : b.model || ""; $("votesBox").classList.toggle("hidden", b.pitch !== "model");
 }
+let asking = 0; // 额度有时十来秒才查得出来：不等它，过几秒再来拿，最多五次
 async function refreshEars(warm = "") {
   try { const r = await (await fetch(`/api/ears?warm=${warm}`)).json(); state.ears = r.brains; state.left = r.left ?? null; } catch { state.ears = [{ id: state.ear, label: "", ok: false, error: "本地服务没开", hears: true, sees: true, pitch: "model" }]; }
   if (GUEST) state.ear = state.ears[0].id;
+  const again = !!warm && brainOf(state.ear).fiveHour === null && asking < 5; asking = again ? asking + 1 : 0; if (again) setTimeout(() => refreshEars(warm), 3000);
   paintEar(); if (room.on) paintRoom(room);
 }
 function useEar(id) { state.ear = id; store.set("ear", id); paintEar(); refreshEars(id); if (room.on) post("/api/room", { ear: id }).then(paintRoom).catch(() => {}); }
